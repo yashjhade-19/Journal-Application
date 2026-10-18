@@ -1,23 +1,28 @@
 package com.yashjhade.journalApp.controller;
 
-
 import com.yashjhade.journalApp.dto.UserDTO;
-import com.yashjhade.journalApp.repository.UserRepository;
-import io.swagger.v3.oas.annotations.Operation;
-import io.swagger.v3.oas.annotations.tags.Tag;
-import lombok.extern.slf4j.Slf4j;
 import com.yashjhade.journalApp.entity.User;
-import com.yashjhade.journalApp.repository.UserRepositoryImpl;
+import com.yashjhade.journalApp.repository.UserRepository;
 import com.yashjhade.journalApp.service.UserService;
 import com.yashjhade.journalApp.utilis.JwtUtil;
-import org.springframework.beans.factory.annotation.Autowired;
+
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+
 import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
+
 import org.springframework.web.bind.annotation.*;
+
+import lombok.extern.slf4j.Slf4j;
 
 @RestController
 @RequestMapping("/public")
@@ -25,30 +30,36 @@ import org.springframework.web.bind.annotation.*;
 @Tag(name = "Public APIs")
 public class PublicController {
 
-    @Autowired
-    private UserService userService;
+    private final UserService userService;
+    private final UserRepository userRepository;
+    private final AuthenticationManager authenticationManager;
+    private final UserDetailsService userDetailsService;
+    private final JwtUtil jwtUtil;
 
-    @Autowired
-    private UserRepository userRepository;
+    public PublicController(
+            UserService userService,
+            UserRepository userRepository,
+            AuthenticationManager authenticationManager,
+            UserDetailsService userDetailsService,
+            JwtUtil jwtUtil) {
 
-    @Autowired
-    private AuthenticationManager authenticationManager;
-
-    @Autowired
-    private UserDetailsService userDetailsService;
-
-    @Autowired
-    private JwtUtil jwtUtil;
+        this.userService = userService;
+        this.userRepository = userRepository;
+        this.authenticationManager = authenticationManager;
+        this.userDetailsService = userDetailsService;
+        this.jwtUtil = jwtUtil;
+    }
 
     @GetMapping("/health-check")
     public String testPublic() {
         return "This is public!";
     }
 
-
     @PostMapping("/signup")
-    @Operation(summary="Signup user")
-    public ResponseEntity<String> signup(@RequestBody UserDTO user) {
+    @Operation(summary = "Signup user")
+    public ResponseEntity<String> signup(
+            @RequestBody UserDTO user) {
+
         if (userRepository.findByEmail(user.getEmail()) != null) {
             return ResponseEntity
                     .status(HttpStatus.CONFLICT)
@@ -56,43 +67,75 @@ public class PublicController {
         }
 
         if (userRepository.findByUserName(user.getUserName()) != null) {
-            return ResponseEntity.status(HttpStatus.CONFLICT).body("Username already exists");
+            return ResponseEntity
+                    .status(HttpStatus.CONFLICT)
+                    .body("Username already exists");
         }
 
         User newUser = new User();
+
         newUser.setEmail(user.getEmail());
         newUser.setUserName(user.getUserName());
         newUser.setPassword(user.getPassword());
         newUser.setSentimentAnalysis(user.isSentimentAnalysis());
 
-        userService.saveNewUser(newUser);
+        try {
+            userService.saveNewUser(newUser);
 
-        return ResponseEntity.status(HttpStatus.OK).body("User created successfully");
-    }
+            return ResponseEntity
+                    .status(HttpStatus.CREATED)
+                    .body("User created successfully");
 
+        } catch (DuplicateKeyException exception) {
 
-    @PostMapping("/login")
-    @Operation(summary="Login User")
-    public ResponseEntity<String> loginuser(@RequestBody UserDTO user) {
-//        User newUser = new User();
-//        newUser.setUserName(user.getUserName());
-//        newUser.setPassword(user.getPassword());
-        try{
-            authenticationManager.authenticate(
-                    new UsernamePasswordAuthenticationToken(user.getUserName(), user.getPassword()));
+            log.warn(
+                    "Signup rejected because a unique value already exists"
+            );
 
-            UserDetails userDetails = userDetailsService.loadUserByUsername(user.getUserName());
-            String jwt = jwtUtil.generateToken(userDetails.getUsername());
-            return new ResponseEntity<>(jwt, HttpStatus.OK);
-        }catch (Exception e){
-            log.error("Exception occurred while createAuthenticationToken ", e);
-            return new ResponseEntity<>("Incorrect username or password", HttpStatus.BAD_REQUEST);
+            return ResponseEntity
+                    .status(HttpStatus.CONFLICT)
+                    .body("Username or email already exists");
         }
     }
 
-//    @PostMapping("/check-email")
-//    public void checkGmail(@RequestBody User user){
-//
-//        userRepositoryImpl.getUserForSA(user);
-//    }
+    @PostMapping("/login")
+    @Operation(summary = "Login user")
+    public ResponseEntity<String> loginuser(
+            @RequestBody UserDTO user) {
+
+        try {
+            authenticationManager.authenticate(
+                    new UsernamePasswordAuthenticationToken(
+                            user.getUserName(),
+                            user.getPassword()
+                    )
+            );
+
+            UserDetails userDetails =
+                    userDetailsService.loadUserByUsername(
+                            user.getUserName()
+                    );
+
+            String jwt =
+                    jwtUtil.generateToken(userDetails.getUsername());
+
+            return ResponseEntity.ok(jwt);
+
+        } catch (BadCredentialsException exception) {
+
+            return ResponseEntity
+                    .status(HttpStatus.UNAUTHORIZED)
+                    .body("Incorrect username or password");
+
+        } catch (AuthenticationException exception) {
+
+            log.warn(
+                    "Authentication failed for login request"
+            );
+
+            return ResponseEntity
+                    .status(HttpStatus.UNAUTHORIZED)
+                    .body("Authentication failed");
+        }
+    }
 }
