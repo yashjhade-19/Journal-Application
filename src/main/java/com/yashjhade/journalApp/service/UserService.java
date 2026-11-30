@@ -37,7 +37,7 @@ public class UserService {
         userRepository.save(user);
     }
 
-    public void saveAdmin(User user) {
+    public User saveAdmin(User user) {
 
         user.setPassword(
                 passwordEncoder.encode(user.getPassword())
@@ -45,7 +45,7 @@ public class UserService {
 
         user.setRoles(Arrays.asList("USER", "ADMIN"));
 
-        userRepository.save(user);
+        return userRepository.save(user);
     }
 
     public void saveUser(User user) {

@@ -15,6 +15,10 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.LinkedHashMap;
+import java.util.Collections;
+import java.util.Map;
+
 @RestController
 @RequestMapping("/user")
 @Tag(name = "User APIs", description = "Read, Update & Delete User")
@@ -29,6 +33,23 @@ public class UserController {
     @GetMapping("/test")
     public String testPublic() {
         return "This is  verified User!";
+    }
+
+    @GetMapping("/me")
+    @Operation(summary = "Get the current user's profile and roles")
+    public ResponseEntity<?> getCurrentUser() {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        User user = userService.findByUserName(authentication.getName());
+
+        if (user == null) {
+            return new ResponseEntity<>(HttpStatus.NOT_FOUND);
+        }
+
+        Map<String, Object> profile = new LinkedHashMap<>();
+        profile.put("userName", user.getUserName());
+        profile.put("email", user.getEmail());
+        profile.put("roles", user.getRoles() == null ? Collections.emptyList() : user.getRoles());
+        return ResponseEntity.ok(profile);
     }
 
 @PutMapping
